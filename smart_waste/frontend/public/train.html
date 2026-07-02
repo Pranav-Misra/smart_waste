@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Train Waste Classifier – SmartWaste</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #050d1e; color: #f8fafc; font-family: 'Inter', sans-serif; padding: 32px 24px; }
+    h1 { font-size: 28px; font-weight: 900; color: #10b981; margin-bottom: 8px; }
+    p  { color: rgba(255,255,255,0.55); font-size: 13px; margin-bottom: 24px; }
+    .card { background: rgba(8,18,42,0.95); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px; margin-bottom: 20px; }
+    .card h2 { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+    label { font-size: 12px; color: rgba(255,255,255,0.5); display: block; margin-bottom: 6px; }
+    input[type=file] { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 8px 12px; color: #fff; font-size: 12px; width: 100%; margin-bottom: 16px; cursor: pointer; }
+    button { padding: 12px 28px; border-radius: 10px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; transition: transform 0.1s; }
+    button:active { transform: scale(0.97); }
+    #trainBtn { background: linear-gradient(135deg, #10b981, #059669); color: #fff; box-shadow: 0 0 24px #10b98144; }
+    #exportBtn { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; margin-left: 12px; display: none; }
+    #log { background: rgba(0,0,0,0.4); border-radius: 10px; padding: 16px; font-family: monospace; font-size: 12px; height: 240px; overflow-y: auto; color: #10b981; white-space: pre-wrap; }
+    .bar-wrap { background: rgba(255,255,255,0.07); border-radius: 99px; height: 8px; margin-top: 8px; overflow: hidden; }
+    .bar { background: #10b981; height: 100%; border-radius: 99px; width: 0; transition: width 0.3s; }
+    .stat { display: inline-block; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 18px; margin: 4px; text-align: center; }
+    .stat .val { font-size: 20px; font-weight: 800; color: #10b981; }
+    .stat .lbl { font-size: 10px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 1px; }
+    #classMap { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px,1fr)); gap: 10px; margin-top: 12px; }
+    .cls-card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 14px; }
+    .cls-card .name { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .cls-card .count { font-size: 11px; color: rgba(255,255,255,0.4); }
+    a { color: #10b981; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>🤖 Waste Classifier Trainer</h1>
+  <p>Train a custom TensorFlow.js model using your labeled dataset. The trained model is exported and used by the AI Vision Scanner for accurate waste detection.</p>
+
+  <div class="card">
+    <h2>📂 Step 1 – Load Dataset Folders</h2>
+    <p style="margin-bottom:14px;color:rgba(255,255,255,0.5);font-size:12px">
+      Select <strong>all folders at once</strong> from your dataset directory (TrashType_Image_Dataset). Each folder = one class.
+    </p>
+    <label>Select dataset images (all class folders, select all files inside them):</label>
+    <input type="file" id="fileInput" multiple accept="image/*" webkitdirectory />
+    <div id="classMap"></div>
+    <div id="stats" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>⚙️ Step 2 – Training Config</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+      <div>
+        <label>Epochs</label>
+        <input type="number" id="epochs" value="20" min="5" max="100" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px 12px;color:#fff;font-size:13px;width:100%"/>
+      </div>
+      <div>
+        <label>Batch Size</label>
+        <input type="number" id="batchSize" value="32" min="8" max="128" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px 12px;color:#fff;font-size:13px;width:100%"/>
+      </div>
+      <div>
+        <label>Images per class (max)</label>
+        <input type="number" id="maxPerClass" value="200" min="20" max="2000" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px 12px;color:#fff;font-size:13px;width:100%"/>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>🚀 Step 3 – Train &amp; Export</h2>
+    <button id="trainBtn" onclick="startTraining()">▶ Start Training</button>
+    <button id="exportBtn" onclick="exportModel()">💾 Export Model</button>
+    <p style="margin-top:12px;color:rgba(255,255,255,0.35);font-size:11px">
+      Training uses MobileNet V2 as a feature extractor + a custom classification head. Runs entirely in your browser.
+    </p>
+    <div id="progressWrap" style="margin-top:16px;display:none">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <span style="font-size:12px;color:rgba(255,255,255,0.5)">Training progress</span>
+        <span id="progressLabel" style="font-size:12px;color:#10b981">0%</span>
+      </div>
+      <div class="bar-wrap"><div class="bar" id="progressBar"></div></div>
+    </div>
+    <div id="metricsRow" style="margin-top:16px"></div>
+    <div style="margin-top:16px">
+      <label style="margin-bottom:6px">Training Log</label>
+      <div id="log">Waiting to start…</div>
+    </div>
+  </div>
+
+  <div class="card" id="exportInstructions" style="display:none">
+    <h2>📋 Step 4 – Use in App</h2>
+    <p style="color:rgba(255,255,255,0.55);font-size:13px;margin-bottom:12px">
+      After exporting, copy the downloaded files into:<br>
+      <code style="color:#10b981">smart_waste/frontend/public/waste_model/</code><br><br>
+      The exported files will be:
+    </p>
+    <ul style="font-size:13px;color:rgba(255,255,255,0.6);padding-left:18px;line-height:2">
+      <li><code>model.json</code> – model architecture &amp; weights manifest</li>
+      <li><code>weights.bin</code> – trained weight values</li>
+      <li><code>labels.json</code> – class name → index mapping</li>
+    </ul>
+    <p style="color:rgba(255,255,255,0.55);font-size:13px;margin-top:12px">
+      The AI Vision Scanner will automatically detect and load this model.
+    </p>
+  </div>
+
+  <!-- TensorFlow.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+
+  <script>
+    // ── State ─────────────────────────────────────────────────────────────────
+    let classImages = {};   // { className: [File, ...] }
+    let trainedModel = null;
+    let classNames = [];
+    let mnModel = null;
+
+    // ── File input handler ────────────────────────────────────────────────────
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      classImages = {};
+      const files = Array.from(e.target.files);
+      files.forEach(f => {
+        if (!f.type.startsWith('image/')) return;
+        // Extract class name from path: e.g. "cardboard/img001.jpg" → "cardboard"
+        const parts = (f.webkitRelativePath || f.name).split('/');
+        const cls = parts.length > 1 ? parts[parts.length - 2].toLowerCase() : 'unknown';
+        if (!classImages[cls]) classImages[cls] = [];
+        classImages[cls].push(f);
+      });
+      renderClassMap();
+    });
+
+    function renderClassMap() {
+      const map = document.getElementById('classMap');
+      const stats = document.getElementById('stats');
+      const entries = Object.entries(classImages);
+      const total = entries.reduce((a, [, v]) => a + v.length, 0);
+
+      map.innerHTML = entries.map(([cls, imgs]) =>
+        `<div class="cls-card">
+          <div class="name">${cls}</div>
+          <div class="count">${imgs.length} images</div>
+        </div>`
+      ).join('');
+
+      stats.innerHTML = `
+        <div class="stat"><div class="val">${entries.length}</div><div class="lbl">Classes</div></div>
+        <div class="stat"><div class="val">${total}</div><div class="lbl">Total Images</div></div>
+      `;
+    }
+
+    // ── Logging ───────────────────────────────────────────────────────────────
+    function log(msg) {
+      const el = document.getElementById('log');
+      el.textContent += msg + '\n';
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function setProgress(pct, label) {
+      document.getElementById('progressBar').style.width = pct + '%';
+      document.getElementById('progressLabel').textContent = label || pct + '%';
+    }
+
+    // ── Load image file as tensor ─────────────────────────────────────────────
+    function fileToTensor(file) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          const t = tf.tidy(() => {
+            return tf.browser.fromPixels(img)
+              .resizeBilinear([224, 224])
+              .toFloat()
+              .div(127.5)
+              .sub(1.0)
+              .expandDims(0);
+          });
+          URL.revokeObjectURL(url);
+          resolve(t);
+        };
+        img.src = url;
+      });
+    }
+
+    // ── Extract MobileNet embeddings for a batch of files ────────────────────
+    async function extractEmbeddings(files, maxN, clsIdx, numClasses, onProg) {
+      const xs = [], ys = [];
+      const n = Math.min(files.length, maxN);
+      for (let i = 0; i < n; i++) {
+        const imgT = await fileToTensor(files[i]);
+        // Use MobileNet internal layer as feature extractor (global avg pool output)
+        const feat = tf.tidy(() => mnModel.infer(imgT, true));
+        xs.push(feat.squeeze());
+        imgT.dispose();
+        ys.push(clsIdx);
+        if (i % 10 === 0) onProg(i, n);
+      }
+      return { xs, ys };
+    }
+
+    // ── Main training ─────────────────────────────────────────────────────────
+    async function startTraining() {
+      const entries = Object.entries(classImages);
+      if (entries.length < 2) { alert('Please select at least 2 class folders.'); return; }
+
+      document.getElementById('trainBtn').disabled = true;
+      document.getElementById('progressWrap').style.display = 'block';
+      document.getElementById('log').textContent = '';
+      classNames = entries.map(([cls]) => cls);
+
+      const epochs = +document.getElementById('epochs').value;
+      const batchSize = +document.getElementById('batchSize').value;
+      const maxPerClass = +document.getElementById('maxPerClass').value;
+
+      // 1. Load MobileNet
+      log('⏳ Loading MobileNet feature extractor…');
+      setProgress(5, 'Loading MobileNet…');
+      mnModel = await mobilenet.load({ version: 2, alpha: 1.0 });
+      log('✅ MobileNet loaded');
+
+      // 2. Extract features from all classes
+      let allXs = [], allYs = [];
+      for (let ci = 0; ci < entries.length; ci++) {
+        const [cls, files] = entries[ci];
+        log(`📦 Extracting features: ${cls} (${Math.min(files.length, maxPerClass)} images)…`);
+        setProgress(5 + Math.round((ci / entries.length) * 40), `Extracting: ${cls}`);
+        const { xs, ys } = await extractEmbeddings(files, maxPerClass, ci, entries.length,
+          (i, n) => setProgress(5 + Math.round(((ci + i/n) / entries.length) * 40), `${cls}: ${i}/${n}`));
+        allXs = allXs.concat(xs);
+        allYs = allYs.concat(ys);
+        log(`  ✓ ${ys.length} features extracted for "${cls}"`);
+      }
+
+      log(`\n🧠 Building classifier head (${entries.length} classes)…`);
+      setProgress(50, 'Building model…');
+
+      // 3. Shuffle combined dataset
+      const indices = tf.util.createShuffledIndices(allXs.length);
+      const xsShuf = indices.map(i => allXs[i]);
+      const ysShuf = indices.map(i => allYs[i]);
+
+      const xsTensor = tf.stack(xsShuf);
+      const ysTensor = tf.oneHot(tf.tensor1d(ysShuf, 'int32'), entries.length);
+      allXs.forEach(t => t.dispose());
+
+      // 4. Build head model
+      const inputShape = xsTensor.shape[1]; // 1280 for MobileNet v2
+      const head = tf.sequential({
+        layers: [
+          tf.layers.dense({ inputShape: [inputShape], units: 256, activation: 'relu',
+            kernelRegularizer: tf.regularizers.l2({ l2: 0.001 }) }),
+          tf.layers.dropout({ rate: 0.3 }),
+          tf.layers.dense({ units: 128, activation: 'relu' }),
+          tf.layers.dropout({ rate: 0.2 }),
+          tf.layers.dense({ units: entries.length, activation: 'softmax' }),
+        ]
+      });
+
+      head.compile({
+        optimizer: tf.train.adam(0.0005),
+        loss: 'categoricalCrossentropy',
+        metrics: ['accuracy'],
+      });
+
+      log(`Head model: ${head.countParams()} parameters`);
+      log(`Dataset: ${allXs.length} samples × ${entries.length} classes`);
+      log('\n🚀 Training started…\n');
+
+      // 5. Train
+      await head.fit(xsTensor, ysTensor, {
+        epochs,
+        batchSize,
+        validationSplit: 0.15,
+        shuffle: true,
+        callbacks: {
+          onEpochEnd: (epoch, logs) => {
+            const ep = epoch + 1;
+            const pct = 50 + Math.round((ep / epochs) * 45);
+            setProgress(pct, `Epoch ${ep}/${epochs}`);
+            log(`Epoch ${ep}/${epochs} — loss: ${logs.loss.toFixed(4)}  acc: ${(logs.acc * 100).toFixed(1)}%  val_acc: ${(logs.val_acc * 100).toFixed(1)}%`);
+
+            document.getElementById('metricsRow').innerHTML = `
+              <div class="stat"><div class="val">${(logs.acc * 100).toFixed(1)}%</div><div class="lbl">Train Acc</div></div>
+              <div class="stat"><div class="val">${(logs.val_acc * 100).toFixed(1)}%</div><div class="lbl">Val Acc</div></div>
+              <div class="stat"><div class="val">${logs.loss.toFixed(4)}</div><div class="lbl">Loss</div></div>
+              <div class="stat"><div class="val">${ep}/${epochs}</div><div class="lbl">Epoch</div></div>
+            `;
+          }
+        }
+      });
+
+      xsTensor.dispose();
+      ysTensor.dispose();
+
+      trainedModel = head;
+      setProgress(100, 'Done ✅');
+      log('\n✅ Training complete!');
+      log(`Click "Export Model" to download the weights.`);
+
+      document.getElementById('trainBtn').disabled = false;
+      document.getElementById('exportBtn').style.display = 'inline-block';
+      document.getElementById('exportInstructions').style.display = 'block';
+    }
+
+    // ── Export ────────────────────────────────────────────────────────────────
+    async function exportModel() {
+      if (!trainedModel) return;
+
+      // Save model files
+      await trainedModel.save('downloads://waste_model');
+
+      // Also save labels.json
+      const labels = { classes: classNames };
+      const blob = new Blob([JSON.stringify(labels, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'labels.json';
+      a.click();
+
+      log('\n💾 Model exported! Files downloaded:');
+      log('  • waste_model.json');
+      log('  • waste_model.weights.bin');
+      log('  • labels.json');
+      log('\nCopy these files to: smart_waste/frontend/public/waste_model/');
+    }
+  </script>
+</body>
+</html>
